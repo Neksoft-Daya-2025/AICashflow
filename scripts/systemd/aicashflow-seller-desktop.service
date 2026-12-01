@@ -1,0 +1,11 @@
+[Unit]
+Description=Seller Central desktop window manager
+Requires=aicashflow-seller-display.service
+After=aicashflow-seller-display.service
+[Service]
+User=aicashflow-seller
+Environment=DISPLAY=:97
+ExecStart=/usr/bin/fluxbox
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

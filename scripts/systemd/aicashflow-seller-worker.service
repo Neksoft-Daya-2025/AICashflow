@@ -1,0 +1,24 @@
+[Unit]
+Description=Automatic Fast Media Canada balance capture
+Wants=network-online.target
+Requires=aicashflow-seller-display.service
+After=network-online.target aicashflow-seller-display.service
+[Service]
+User=aicashflow-seller
+WorkingDirectory=/opt/aicashflow-seller
+Environment=DISPLAY=:97
+Environment=TMPDIR=/var/lib/aicashflow-seller/tmp
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/aicashflow-seller/browsers
+LoadCredential=app-basic:/etc/aicashflow/seller-app-basic
+ExecStart=/usr/bin/node scripts/seller_central_worker.mjs
+Restart=always
+RestartSec=30
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/aicashflow-seller
+MemoryMax=1200M
+CPUQuota=100%
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,30 @@
+{
+  "name": "ai_cashflow",
+  "version": "1.0.0",
+  "description": "Cashflow reconciliation, Amazon financial position, and verified Seller Central captures",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "scrape:seller": "node scripts/seller_central_scraper.mjs --mode=both",
+    "scrape:seller:sales": "node scripts/seller_central_scraper.mjs --mode=sales",
+    "scrape:seller:statement": "node scripts/seller_central_scraper.mjs --mode=statement",
+    "scrape:seller:payments": "node scripts/seller_central_scraper.mjs --mode=payments",
+    "scrape:seller:payments:sync": "node scripts/seller_central_scraper.mjs --mode=payments --download-ready-csv",
+    "scrape:seller:loop": "node scripts/seller_central_scraper.mjs --mode=both --interval=300 --keepOpen",
+    "test": "python -m unittest discover -s tests",
+    "test:worker": "node --test tests/account_rotation.test.mjs tests/money.test.mjs tests/statement_variants.test.mjs tests/test_statement_parser.mjs tests/test_seller_worker.mjs tests/test_statement_balances.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "playwright": "1.60.0"
+  }
+}

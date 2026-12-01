@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {validateScope, verifySnapshot} from '../scripts/seller_central_worker.mjs';
+const source = {id:'5e20f821d2704cb788cb856ab6dd678d',seller_id:'A2UNSMLO5W5JHM',marketplaces:[{id:'A2EUQ1WTGCTBG2',currency:'CAD'}]};
+assert.equal(validateScope(source,'Fast Media Ships From USA','Canada').currency,'CAD');
+for (const args of [[source,'Other seller','Canada'],[source,'Fast Media Ships From USA','USA'],[{...source,seller_id:'other'},'Fast Media Ships From USA','Canada']]) assert.throws(()=>validateScope(...args));
+const captured = {source_id:source.id,seller_id:source.seller_id,marketplace_id:'A2EUQ1WTGCTBG2',currency:'CAD',observed_at:'2026-10-09T12:00:00Z',deferred_transactions:'48421.36',all_accounts:'56717.28',funds_available:'7018.81'};
+verifySnapshot(captured,{...captured});
+assert.throws(()=>verifySnapshot(captured,{...captured,funds_available:'0'}));
+assert.throws(()=>verifySnapshot(captured,{...captured,currency:'USD'}));
+assert.throws(()=>verifySnapshot(captured,null));
+console.log('PASS: worker account isolation and verified import');

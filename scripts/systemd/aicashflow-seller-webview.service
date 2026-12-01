@@ -1,0 +1,10 @@
+[Unit]
+Description=Loopback Seller Central browser handoff
+Requires=aicashflow-seller-vnc.service
+After=aicashflow-seller-vnc.service
+[Service]
+User=aicashflow-seller
+ExecStart=/usr/bin/websockify --web=/usr/share/novnc 127.0.0.1:6087 127.0.0.1:5907
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

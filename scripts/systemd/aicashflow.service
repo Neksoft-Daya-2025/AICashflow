@@ -1,0 +1,18 @@
+[Unit]
+Description=AI Cashflow FastAPI App
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=aicashflow
+WorkingDirectory=/opt/aicashflow/current/src
+Environment="PATH=/opt/aicashflow/current/.venv/bin"
+EnvironmentFile=/etc/aicashflow/aicashflow.env
+ExecStart=/opt/aicashflow/current/.venv/bin/uvicorn ai_cashflow.api.app:app --host 127.0.0.1 --port 8001 --workers 1 --no-proxy-headers
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

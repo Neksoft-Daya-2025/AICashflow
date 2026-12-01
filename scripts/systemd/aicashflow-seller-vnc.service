@@ -1,0 +1,10 @@
+[Unit]
+Description=SSH-only Seller Central login screen
+Requires=aicashflow-seller-display.service
+After=aicashflow-seller-display.service
+[Service]
+User=aicashflow-seller
+ExecStart=/usr/bin/x11vnc -display :97 -localhost -rfbport 5907 -forever -shared -nopw
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
