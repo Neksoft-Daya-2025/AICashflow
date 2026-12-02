@@ -1238,11 +1238,14 @@ function renderAccountBalanceSummary(position) {
   const deferredBadge = document.getElementById("account-balance-deferred-coverage");
   const allAccountsBadge = document.getElementById("account-balance-all-coverage");
   const snapshotEl = document.getElementById("account-balance-snapshot");
+  const statusEl = document.getElementById("account-balance-status");
+  if (statusEl) statusEl.textContent = selectedSourceId ? (selectedCurrency || "Select currency") : "USD · All sources";
   const fundsNote = document.getElementById("account-balance-funds-note");
   const transferEl = document.getElementById("account-balance-transfer");
   if (transferEl) transferEl.hidden = true;
   const deferredNote = document.getElementById("account-balance-deferred-note");
   const allAccountsNote = document.getElementById("account-balance-all-accounts-note");
+  for (const note of [deferredNote, allAccountsNote, fundsNote]) note.hidden = !selectedSourceId;
   const unavailableFundsNote = "Amazon has not supplied an authoritative funds-available value through the current API source.";
 
   deferredBadge.hidden = true;
@@ -1260,11 +1263,12 @@ function renderAccountBalanceSummary(position) {
       }
     }
     if (invoicedRow) invoicedRow.hidden = !aggregate.coverage.invoiced_orders;
+    if (statusEl) statusEl.textContent = `USD · ${aggregate.coverage.all_accounts || 0}/${aggregate.expected} balances${aggregate.coverage.all_accounts === aggregate.expected && aggregate.expected ? "" : " · Partial"}`;
     const note = (field) => `${aggregate.coverage[field] || 0} of ${aggregate.expected} account/currency scopes included from fresh Seller Central captures. Missing captures are excluded. ${overviewFxNote(aggregate.totals[field])}`;
     deferredNote.textContent = note("deferred_transactions");
     allAccountsNote.textContent = note("all_accounts");
     fundsNote.textContent = note("funds_available");
-    snapshotEl.textContent = `All sources · USD estimates · Standard orders: ${aggregate.coverage.standard_orders || 0} of ${aggregate.expected} account/currency balances. ${overviewFxNote(aggregate.totals.standard_orders)}${aggregate.missing.length ? ` Missing captures: ${aggregate.missing.join(", ")}.` : ""} Select an account for its transfer date.`;
+    snapshotEl.textContent = `Coverage: Standard orders ${aggregate.coverage.standard_orders || 0}/${aggregate.expected}; Deferred ${aggregate.coverage.deferred_transactions || 0}/${aggregate.expected}; All Accounts ${aggregate.coverage.all_accounts || 0}/${aggregate.expected}; Funds Available ${aggregate.coverage.funds_available || 0}/${aggregate.expected}. ${overviewFxNote(aggregate.totals.all_accounts)}${aggregate.missing.length ? ` Missing captures: ${aggregate.missing.join(", ")}.` : ""}`;
     return;
   }
   if (!isCurrentSnapshot) {

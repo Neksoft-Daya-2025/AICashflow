@@ -462,6 +462,9 @@ nav {
 
 .account-balance-heading h2 { margin: 2px 0 0; font-size: 20px; }
 .account-balance-heading > small { display: block; max-width: 430px; min-width: 0; color: var(--muted); overflow-wrap: anywhere; text-align: right; }
+.account-balance-details { margin-top: 12px; color: var(--muted); font-size: 13px; }
+.account-balance-details summary { cursor: pointer; width: fit-content; color: var(--teal); font-weight: 600; }
+.account-balance-details small { display: block; margin-top: 8px; line-height: 1.6; overflow-wrap: anywhere; }
 .account-balance-rows { display: grid; }
 .account-balance-row {
   display: grid;
