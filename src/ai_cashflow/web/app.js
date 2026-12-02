@@ -389,12 +389,13 @@ async function loadAmazonFinancialPosition(sourceId = state.filters.sourceId) {
       `/phase0/amazon/financial-position?source_id=${encodeURIComponent(sourceId)}${currency ? `&currency=${encodeURIComponent(currency)}` : ""}${snapshotId ? `&snapshot_id=${encodeURIComponent(snapshotId)}` : ""}`
     );
     const source = (state.amazonSources || []).find((row) => row.id === sourceId);
-    const marketplaces = (source?.marketplaces || []).filter((row) => row.currency === currency);
+    const marketplaces = (source?.marketplaces || []).filter((row) => !currency || row.currency === currency);
+    position.seller_central_statement_snapshots = (await Promise.all(marketplaces.map(async (marketplace) => {
+      const result = await fetchJson(`/phase0/seller-central/statement-snapshots/latest?source_id=${encodeURIComponent(sourceId)}&marketplace_id=${encodeURIComponent(marketplace.id)}&currency=${encodeURIComponent(marketplace.currency)}`).catch(() => ({snapshot: null}));
+      return result.snapshot;
+    }))).filter(Boolean);
     if (currency && marketplaces.length === 1) {
-      const statement = await fetchJson(
-        `/phase0/seller-central/statement-snapshots/latest?source_id=${encodeURIComponent(sourceId)}&marketplace_id=${encodeURIComponent(marketplaces[0].id)}&currency=${encodeURIComponent(currency)}`
-      ).catch(() => ({ snapshot: null }));
-      position.seller_central_statement_snapshot = statement.snapshot;
+      position.seller_central_statement_snapshot = position.seller_central_statement_snapshots[0] || null;
     }
   } catch (error) {
     position = {
@@ -1144,6 +1145,34 @@ function formatNativeAmount(currency, value) {
   return `${currency} ${parts.negative ? "-" : ""}${whole}.${fraction}`;
 }
 
+function aggregateAccountBalances(sources, positions, currency = "") {
+  const totals = {};
+  const coverage = {};
+  let expected = 0;
+  for (const source of sources) {
+    const position = positions[source.id];
+    const scopes = (source.marketplaces || []).filter((row) => !currency || row.currency === currency);
+    expected += scopes.length;
+    if (position?.source_id !== source.id || position.status !== "ready") continue;
+    const snapshots = position.seller_central_statement_snapshots || [position.seller_central_statement_snapshot].filter(Boolean);
+    for (const scope of scopes) {
+      const statement = snapshots.find((row) => {
+        const age = Date.now() - Date.parse(row.observed_at || "");
+        return row.source_id === source.id && row.seller_id === source.seller_id
+          && row.marketplace_id === scope.id && row.currency === scope.currency
+          && Number.isFinite(age) && age >= -300000 && age <= 1800000;
+      });
+      if (!statement) continue;
+      for (const field of ["standard_orders", "invoiced_orders", "deferred_transactions", "all_accounts", "funds_available"]) {
+        if (!nativeDecimalParts(statement[field])) continue;
+        (totals[field] ||= {})[scope.currency] = addNativeAmounts(totals[field][scope.currency] || "0", statement[field]);
+        coverage[field] = (coverage[field] || 0) + 1;
+      }
+    }
+  }
+  return {totals, coverage, expected};
+}
+
 function renderAccountBalanceSummary(position) {
   const selectedSourceId = state.filters.sourceId;
   const selectedCurrency = state.filters.currency;
@@ -1177,6 +1206,20 @@ function renderAccountBalanceSummary(position) {
   fundsNote.textContent = unavailableFundsNote;
   deferredNote.textContent = "Waiting for a current Seller Central balance capture for this account and currency.";
   allAccountsNote.textContent = "Requires a current Seller Central All Accounts balance capture.";
+  if (!selectedSourceId) {
+    const aggregate = aggregateAccountBalances(filteredSources(), state.amazonFinancialPositions, selectedCurrency);
+    const rows = [["standard_orders", standardEl], ["deferred_transactions", deferredEl], ["all_accounts", allAccountsEl], ["funds_available", fundsEl], ["invoiced_orders", document.getElementById("account-balance-invoiced")]];
+    for (const [field, element] of rows) {
+      if (element) element.textContent = Object.entries(aggregate.totals[field] || {}).sort().map(([currency, value]) => formatNativeAmount(currency, value)).join(" · ") || "Unavailable";
+    }
+    if (invoicedRow) invoicedRow.hidden = !aggregate.coverage.invoiced_orders;
+    const note = (field) => `${aggregate.coverage[field] || 0} of ${aggregate.expected} account/currency scopes included from fresh Seller Central captures. Missing values are excluded; currencies are not combined.`;
+    deferredNote.textContent = note("deferred_transactions");
+    allAccountsNote.textContent = note("all_accounts");
+    fundsNote.textContent = note("funds_available");
+    snapshotEl.textContent = `All sources · native-currency subtotals · Standard orders: ${aggregate.coverage.standard_orders || 0} of ${aggregate.expected} scopes. Select an account for its transfer date.`;
+    return;
+  }
   if (!isCurrentSnapshot) {
     standardEl.textContent = "Unavailable";
     deferredEl.textContent = "Unavailable";
