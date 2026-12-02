@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {validateScope, verifySnapshot} from '../scripts/seller_central_worker.mjs';
+import {validateScope, verifySnapshot, fetchWithGatewayRetry} from '../scripts/seller_central_worker.mjs';
 const source = {id:'5e20f821d2704cb788cb856ab6dd678d',seller_id:'A2UNSMLO5W5JHM',marketplaces:[{id:'A2EUQ1WTGCTBG2',currency:'CAD'}]};
 assert.equal(validateScope(source,'Fast Media Ships From USA','Canada').currency,'CAD');
 for (const args of [[source,'Other seller','Canada'],[source,'Fast Media Ships From USA','USA'],[{...source,seller_id:'other'},'Fast Media Ships From USA','Canada']]) assert.throws(()=>validateScope(...args));
@@ -9,3 +9,14 @@ assert.throws(()=>verifySnapshot(captured,{...captured,funds_available:'0'}));
 assert.throws(()=>verifySnapshot(captured,{...captured,currency:'USD'}));
 assert.throws(()=>verifySnapshot(captured,null));
 console.log('PASS: worker account isolation and verified import');
+
+let calls=0;const waits=[];
+const recovered=await fetchWithGatewayRetry('https://example.test',{}, {fetchFn:async()=>({status:++calls<3?502:200,body:{cancel:async()=>{}}}),wait:async ms=>waits.push(ms)});
+assert.equal(recovered.status,200);assert.equal(calls,3);assert.deepEqual(waits,[2000,4000]);
+calls=0;
+await fetchWithGatewayRetry('https://example.test',{}, {fetchFn:async()=>{calls++;return {status:403}},wait:async()=>assert.fail('Authorization failures must not retry')});
+assert.equal(calls,1);
+calls=0;
+const failed=await fetchWithGatewayRetry('https://example.test',{}, {fetchFn:async()=>{calls++;return {status:503}},wait:async()=>{}});
+assert.equal(calls,4);assert.equal(failed.status,503);
+console.log('PASS: transient gateway retries recover, stop after four attempts and preserve authorization failures');

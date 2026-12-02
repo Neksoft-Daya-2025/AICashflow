@@ -25,6 +25,15 @@ export function verifySnapshot(captured,saved) {
   if (Date.parse(saved.observed_at)!==Date.parse(captured.observed_at)) throw new Error('IMPORT_VERIFICATION_FAILED');
 }
 
+export async function fetchWithGatewayRetry(url,options,{fetchFn=fetch,wait=delay}={}) {
+  for(let attempt=0;attempt<4;attempt++) {
+    const response=await fetchFn(url,{...options,signal:AbortSignal.timeout(45000)});
+    if(![502,503,504].includes(response.status) || attempt===3)return response;
+    await response.body?.cancel();
+    await wait([2000,4000,8000][attempt]);
+  }
+}
+
 async function main() {
   const {chromium}=await import('playwright');
   const state='/var/lib/aicashflow-seller';
@@ -49,7 +58,7 @@ async function main() {
     console.log(code);
   }
   async function request(path,body) {
-    const response=await fetch(app+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(45000),
+    const response=await fetchWithGatewayRetry(app+path,{method:body?'POST':'GET',redirect:'error',
       headers:{Authorization:auth,Origin:app,'X-AI-Cashflow-Request':'browser','Content-Type':'application/json'},
       ...(body?{body:JSON.stringify(body)}:{})});
     if (!response.ok) throw new Error(`IMPORT_HTTP_${response.status}`);
