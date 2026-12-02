@@ -8,7 +8,7 @@ for (const [start,end] of [['function financialValues(', 'function sourceStatusH
 }
 const sources = ['a','b','c'].map(id=>({id}));
 const positions = {
- a:{status:'ready',source_id:'a',mode:'amazon_open_balances',totals_by_currency:{CAD:'10.10',USD:'3.00'}},
+ a:{status:'ready',source_id:'a',currency_scope:'ALL',mode:'amazon_open_balances',totals_by_currency:{CAD:'10.10',USD:'3.00'}},
  b:{status:'ready',source_id:'b',mode:'amazon_open_balances',totals_by_currency:{CAD:'-0.20'}},
  c:{status:'unavailable',source_id:'c'}
 };

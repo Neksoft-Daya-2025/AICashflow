@@ -1385,7 +1385,7 @@ function aggregateAmazonOpenBalances(sources, positions, currency = "") {
   for (const source of sources) {
     const position = positions[source.id];
     if (position?.status !== "ready" || position.source_id !== source.id
-        || (position.currency_scope && position.currency_scope !== currency)) continue;
+        || (position.currency_scope && position.currency_scope !== "ALL" && position.currency_scope !== currency)) continue;
     loaded += 1;
     for (const balance of nativeOpenBalances(position)) {
       if (currency && balance.currency !== currency) continue;
