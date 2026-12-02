@@ -422,6 +422,7 @@ async function loadAmazonFinancialPositions(options = {}) {
   for (let index = 0; index < others.length; index += 2) {
     await Promise.all(others.slice(index, index + 2).map((source) => loadAmazonFinancialPosition(source.id)));
     renderSafely("Source coverage", renderSourceOverview);
+    if (!state.filters.sourceId) renderSafely("Treasury totals", renderTreasuryOverview);
   }
 }
 
@@ -1335,9 +1336,34 @@ function formatUtcCoverage(value) {
   })} UTC`;
 }
 
+function aggregateAmazonOpenBalances(sources, positions, currency = "") {
+  const totals = {};
+  let loaded = 0;
+  for (const source of sources) {
+    const position = positions[source.id];
+    if (position?.status !== "ready" || position.source_id !== source.id
+        || (position.currency_scope && position.currency_scope !== currency)) continue;
+    loaded += 1;
+    for (const balance of nativeOpenBalances(position)) {
+      if (currency && balance.currency !== currency) continue;
+      if (!nativeDecimalParts(balance.amount)) continue;
+      totals[balance.currency] = addNativeAmounts(totals[balance.currency] || "0", balance.amount);
+    }
+  }
+  return { totals, loaded, total: sources.length };
+}
+
 function renderTreasuryOverview() {
   const sources = filteredSources();
-  const position = state.amazonFinancialPosition;
+  let position = state.amazonFinancialPosition;
+  const aggregate = !state.filters.sourceId
+    ? aggregateAmazonOpenBalances(sources, state.amazonFinancialPositions, state.filters.currency)
+    : null;
+  if (aggregate?.loaded) position = {
+    status: "ready", source_id: "", mode: "amazon_open_balances",
+    totals_by_currency: aggregate.totals, financial_values: [],
+    data_freshness: {status: "See individual sources"},
+  };
   const missing = [];
   setText("overview-confirmed-label", "Amazon-Reported Open Balances");
   setText("overview-reserve-label", "Current reserve");
@@ -1357,6 +1383,7 @@ function renderTreasuryOverview() {
       ? balances.map(({ currency, amount }) => `<span role="listitem"><b>${escapeHtml(currency)}</b><span>${escapeHtml(formatMoney(moneyNumber(amount)))}</span></span>`).join("")
       : "Unavailable";
     setText("overview-confirmed-note", `${Number(position.group_count ?? position.openSettlementGroupCount ?? 0)} unique open financial event group(s), deduplicated by FinancialEventGroupId.`);
+    if (aggregate) setText("overview-confirmed-note", `${aggregate.loaded} of ${aggregate.total} sources loaded. Native currencies are totaled separately; unavailable sources are excluded.`);
     document.getElementById("overview-open-balance-meta").innerHTML = `
       <span><b>Source</b> Amazon SP-API</span>
       <span><b>ProcessingStatus</b> Open</span>
@@ -1381,11 +1408,12 @@ function renderTreasuryOverview() {
     const readiness = document.getElementById("overview-readiness");
     readiness.className = "data-confidence-banner partial";
     readiness.innerHTML = "<strong>Amazon open balances loaded successfully.</strong><span>Reserve-adjusted funds and upcoming payouts remain unavailable where Amazon has not supplied authoritative values.</span>";
+    if (aggregate) readiness.innerHTML = `<strong>${aggregate.loaded} of ${aggregate.total} sources included.</strong><span>Totals are grouped by currency. Select an account for its detailed balance and scheduled transfer. Unavailable sources are excluded.</span>`;
     return;
   }
 
   setText("overview-confirmed-cash", "Unavailable");
-  setText("overview-confirmed-note", position?.message || "Select one Amazon source to load its current balance.");
+  setText("overview-confirmed-note", aggregate ? `0 of ${aggregate.total} sources loaded for this currency scope. Waiting for current balances.` : position?.message || "Select one Amazon source to load its current balance.");
   document.getElementById("overview-open-balance-meta").innerHTML = "";
   document.getElementById("overview-fx-estimate").innerHTML = "";
   document.getElementById("overview-source-status").innerHTML = "";

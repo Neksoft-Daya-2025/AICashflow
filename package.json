@@ -15,7 +15,7 @@
     "scrape:seller:payments:sync": "node scripts/seller_central_scraper.mjs --mode=payments --download-ready-csv",
     "scrape:seller:loop": "node scripts/seller_central_scraper.mjs --mode=both --interval=300 --keepOpen",
     "test": "python -m unittest discover -s tests",
-    "test:worker": "node --test tests/account_rotation.test.mjs tests/money.test.mjs tests/statement_variants.test.mjs tests/test_statement_parser.mjs tests/test_seller_worker.mjs tests/test_statement_balances.cjs"
+    "test:worker": "node --test tests/account_rotation.test.mjs tests/money.test.mjs tests/statement_variants.test.mjs tests/test_statement_parser.mjs tests/test_seller_worker.mjs tests/test_statement_balances.cjs tests/test_all_source_balances.cjs"
   },
   "keywords": [],
   "author": "",
