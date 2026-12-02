@@ -1189,29 +1189,32 @@ function overviewFxNote(totals) {
 function aggregateAccountBalances(sources, positions, currency = "") {
   const totals = {};
   const coverage = {};
+  const missing = [];
   let expected = 0;
   for (const source of sources) {
     const position = positions[source.id];
-    const scopes = (source.marketplaces || []).filter((row) => !currency || row.currency === currency);
+    // A seller's shared currency balance must not be counted once per EU marketplace.
+    const scopes = [...new Set((source.marketplaces || []).filter((row) => row.is_participating !== false && (!currency || row.currency === currency)).map(row => row.currency))];
     expected += scopes.length;
-    if (position?.source_id !== source.id || position.status !== "ready") continue;
-    const snapshots = position.seller_central_statement_snapshots || [position.seller_central_statement_snapshot].filter(Boolean);
-    for (const scope of scopes) {
-      const statement = snapshots.find((row) => {
+    const snapshots = position?.source_id === source.id && position.status === "ready"
+      ? position.seller_central_statement_snapshots || [position.seller_central_statement_snapshot].filter(Boolean) : [];
+    for (const scopeCurrency of scopes) {
+      const statement = snapshots.filter((row) => {
         const age = Date.now() - Date.parse(row.observed_at || "");
         return row.source_id === source.id && row.seller_id === source.seller_id
-          && row.marketplace_id === scope.id && row.currency === scope.currency
+          && source.marketplaces.some(market => market.id === row.marketplace_id && market.currency === scopeCurrency && market.is_participating !== false)
+          && row.currency === scopeCurrency
           && Number.isFinite(age) && age >= -300000 && age <= 1800000;
-      });
-      if (!statement) continue;
+      }).sort((a,b) => Date.parse(b.observed_at) - Date.parse(a.observed_at))[0];
+      if (!statement) { missing.push(`${source.name || source.id} (${scopeCurrency})`); continue; }
       for (const field of ["standard_orders", "invoiced_orders", "deferred_transactions", "all_accounts", "funds_available"]) {
         if (!nativeDecimalParts(statement[field])) continue;
-        (totals[field] ||= {})[scope.currency] = addNativeAmounts(totals[field][scope.currency] || "0", statement[field]);
+        (totals[field] ||= {})[scopeCurrency] = addNativeAmounts(totals[field][scopeCurrency] || "0", statement[field]);
         coverage[field] = (coverage[field] || 0) + 1;
       }
     }
   }
-  return {totals, coverage, expected};
+  return {totals, coverage, expected, missing};
 }
 
 function renderAccountBalanceSummary(position) {
@@ -1251,14 +1254,17 @@ function renderAccountBalanceSummary(position) {
     const aggregate = aggregateAccountBalances(filteredSources(), state.amazonFinancialPositions, selectedCurrency);
     const rows = [["standard_orders", standardEl], ["deferred_transactions", deferredEl], ["all_accounts", allAccountsEl], ["funds_available", fundsEl], ["invoiced_orders", document.getElementById("account-balance-invoiced")]];
     for (const [field, element] of rows) {
-      if (element) element.textContent = formatOverviewUsd(aggregate.totals[field]);
+      if (element) {
+        const value = formatOverviewUsd(aggregate.totals[field]);
+        element.textContent = value !== "Unavailable" && aggregate.coverage[field] < aggregate.expected ? `${value} (subtotal)` : value;
+      }
     }
     if (invoicedRow) invoicedRow.hidden = !aggregate.coverage.invoiced_orders;
     const note = (field) => `${aggregate.coverage[field] || 0} of ${aggregate.expected} account/currency scopes included from fresh Seller Central captures. Missing captures are excluded. ${overviewFxNote(aggregate.totals[field])}`;
     deferredNote.textContent = note("deferred_transactions");
     allAccountsNote.textContent = note("all_accounts");
     fundsNote.textContent = note("funds_available");
-    snapshotEl.textContent = `All sources · USD estimates · Standard orders: ${aggregate.coverage.standard_orders || 0} of ${aggregate.expected} scopes. ${overviewFxNote(aggregate.totals.standard_orders)} Select an account for its transfer date.`;
+    snapshotEl.textContent = `All sources · USD estimates · Standard orders: ${aggregate.coverage.standard_orders || 0} of ${aggregate.expected} account/currency balances. ${overviewFxNote(aggregate.totals.standard_orders)}${aggregate.missing.length ? ` Missing captures: ${aggregate.missing.join(", ")}.` : ""} Select an account for its transfer date.`;
     return;
   }
   if (!isCurrentSnapshot) {
@@ -1466,7 +1472,10 @@ function renderTreasuryOverview() {
     balanceEl.innerHTML = balances.length
       ? balances.map(({ currency, amount }) => `<span role="listitem"><b>${escapeHtml(currency)}</b><span>${escapeHtml(formatMoney(moneyNumber(amount)))}</span></span>`).join("")
       : "Unavailable";
-    if (aggregate) balanceEl.textContent = formatOverviewUsd(aggregate.totals);
+    if (aggregate) {
+      const value = formatOverviewUsd(aggregate.totals);
+      balanceEl.textContent = value !== "Unavailable" && aggregate.loaded < aggregate.total ? `${value} (subtotal)` : value;
+    }
     setText("overview-confirmed-note", `${Number(position.group_count ?? position.openSettlementGroupCount ?? 0)} unique open financial event group(s), deduplicated by FinancialEventGroupId.`);
     if (aggregate) setText("overview-confirmed-note", `${aggregate.loaded} of ${aggregate.total} sources loaded; unavailable sources are excluded. ${overviewFxNote(aggregate.totals)}`);
     document.getElementById("overview-open-balance-meta").innerHTML = `
