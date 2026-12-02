@@ -629,7 +629,7 @@ function render() {
   const expected = scopedRows(state.unmatchedExpected);
   const totalExceptions = expected.length;
 
-  setText("settlement-pending-amount", formatCurrencyTotals(totalsByCurrency(expected)));
+  setText("settlement-pending-amount", state.filters.sourceId ? formatCurrencyTotals(totalsByCurrency(expected)) : formatOverviewUsd(Object.fromEntries(totalsByCurrency(expected))));
   setText("sources-marketplace-count", state.amazonSources?.length || 0);
   setText("sources-connected-count", (state.amazonSources || []).filter((source) => source.enabled).length);
   setText("review-count", expected.length);
@@ -1145,6 +1145,47 @@ function formatNativeAmount(currency, value) {
   return `${currency} ${parts.negative ? "-" : ""}${whole}.${fraction}`;
 }
 
+function overviewUsdTotal(totals, reconciliation = state.tenant?.reconciliation || {}) {
+  let total = "0";
+  const missing = [];
+  const currencies = Object.keys(totals || {});
+  for (const currency of currencies) {
+    const amount = nativeDecimalParts(totals[currency]);
+    const rate = nativeDecimalParts(currency === "USD" ? "1" : reconciliation.usd_exchange_rates?.[currency]);
+    if (!amount || !rate || rate.negative || BigInt(rate.whole + rate.fraction) <= 0n) {
+      missing.push(currency);
+      continue;
+    }
+    const scale = amount.fraction.length + rate.fraction.length;
+    const product = BigInt(amount.whole + amount.fraction) * BigInt(rate.whole + rate.fraction);
+    const digits = product.toString().padStart(scale + 1, "0");
+    const converted = `${amount.negative ? "-" : ""}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
+    total = addNativeAmounts(total, converted);
+  }
+  if (!currencies.length || missing.length) return {amount: null, missing, status: "unavailable"};
+  const parts = nativeDecimalParts(total);
+  const fraction = parts.fraction.padEnd(3, "0");
+  const cents = BigInt(parts.whole + fraction.slice(0, 2)) + (Number(fraction[2]) >= 5 ? 1n : 0n);
+  const digits = cents.toString().padStart(3, "0");
+  const age = (Date.now() - Date.parse(`${reconciliation.usd_exchange_rates_as_of}T00:00:00Z`)) / 86400000;
+  const status = currencies.every(currency => currency === "USD") ? "current"
+    : !Number.isFinite(age) || age < 0 ? "unknown"
+    : Math.floor(age) > Number(reconciliation.usd_exchange_rates_max_age_days ?? 7) ? "stale" : "current";
+  return {amount: `${parts.negative && cents ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)}`, missing, status};
+}
+
+function formatOverviewUsd(totals) {
+  const converted = overviewUsdTotal(totals);
+  return converted.amount === null ? "Unavailable" : formatNativeAmount("USD", converted.amount);
+}
+
+function overviewFxNote(totals) {
+  const converted = overviewUsdTotal(totals);
+  if (converted.missing.length) return `USD conversion unavailable: missing or invalid rates for ${converted.missing.join(", ")}.`;
+  const fx = state.tenant?.reconciliation || {};
+  return `Estimated USD total · ${fx.usd_exchange_rates_source || "Configured FX"} · rate date ${fx.usd_exchange_rates_as_of || "unknown"} · FX ${converted.status}.`;
+}
+
 function aggregateAccountBalances(sources, positions, currency = "") {
   const totals = {};
   const coverage = {};
@@ -1210,14 +1251,14 @@ function renderAccountBalanceSummary(position) {
     const aggregate = aggregateAccountBalances(filteredSources(), state.amazonFinancialPositions, selectedCurrency);
     const rows = [["standard_orders", standardEl], ["deferred_transactions", deferredEl], ["all_accounts", allAccountsEl], ["funds_available", fundsEl], ["invoiced_orders", document.getElementById("account-balance-invoiced")]];
     for (const [field, element] of rows) {
-      if (element) element.textContent = Object.entries(aggregate.totals[field] || {}).sort().map(([currency, value]) => formatNativeAmount(currency, value)).join(" · ") || "Unavailable";
+      if (element) element.textContent = formatOverviewUsd(aggregate.totals[field]);
     }
     if (invoicedRow) invoicedRow.hidden = !aggregate.coverage.invoiced_orders;
-    const note = (field) => `${aggregate.coverage[field] || 0} of ${aggregate.expected} account/currency scopes included from fresh Seller Central captures. Missing values are excluded; currencies are not combined.`;
+    const note = (field) => `${aggregate.coverage[field] || 0} of ${aggregate.expected} account/currency scopes included from fresh Seller Central captures. Missing captures are excluded. ${overviewFxNote(aggregate.totals[field])}`;
     deferredNote.textContent = note("deferred_transactions");
     allAccountsNote.textContent = note("all_accounts");
     fundsNote.textContent = note("funds_available");
-    snapshotEl.textContent = `All sources · native-currency subtotals · Standard orders: ${aggregate.coverage.standard_orders || 0} of ${aggregate.expected} scopes. Select an account for its transfer date.`;
+    snapshotEl.textContent = `All sources · USD estimates · Standard orders: ${aggregate.coverage.standard_orders || 0} of ${aggregate.expected} scopes. ${overviewFxNote(aggregate.totals.standard_orders)} Select an account for its transfer date.`;
     return;
   }
   if (!isCurrentSnapshot) {
@@ -1425,8 +1466,9 @@ function renderTreasuryOverview() {
     balanceEl.innerHTML = balances.length
       ? balances.map(({ currency, amount }) => `<span role="listitem"><b>${escapeHtml(currency)}</b><span>${escapeHtml(formatMoney(moneyNumber(amount)))}</span></span>`).join("")
       : "Unavailable";
+    if (aggregate) balanceEl.textContent = formatOverviewUsd(aggregate.totals);
     setText("overview-confirmed-note", `${Number(position.group_count ?? position.openSettlementGroupCount ?? 0)} unique open financial event group(s), deduplicated by FinancialEventGroupId.`);
-    if (aggregate) setText("overview-confirmed-note", `${aggregate.loaded} of ${aggregate.total} sources loaded. Native currencies are totaled separately; unavailable sources are excluded.`);
+    if (aggregate) setText("overview-confirmed-note", `${aggregate.loaded} of ${aggregate.total} sources loaded; unavailable sources are excluded. ${overviewFxNote(aggregate.totals)}`);
     document.getElementById("overview-open-balance-meta").innerHTML = `
       <span><b>Source</b> Amazon SP-API</span>
       <span><b>ProcessingStatus</b> Open</span>
@@ -1451,7 +1493,10 @@ function renderTreasuryOverview() {
     const readiness = document.getElementById("overview-readiness");
     readiness.className = "data-confidence-banner partial";
     readiness.innerHTML = "<strong>Amazon open balances loaded successfully.</strong><span>Reserve-adjusted funds and upcoming payouts remain unavailable where Amazon has not supplied authoritative values.</span>";
-    if (aggregate) readiness.innerHTML = `<strong>${aggregate.loaded} of ${aggregate.total} sources included.</strong><span>Totals are grouped by currency. Select an account for its detailed balance and scheduled transfer. Unavailable sources are excluded.</span>`;
+    if (aggregate) {
+      fxEl.innerHTML = "";
+      readiness.innerHTML = `<strong>${aggregate.loaded} of ${aggregate.total} sources included.</strong><span>Overview totals are converted to USD. Select an account for its native-currency balance and scheduled transfer. Unavailable sources are excluded.</span>`;
+    }
     return;
   }
 
@@ -2117,7 +2162,7 @@ function renderOverviewActivity() {
       <span data-label="Marketplace">${escapeHtml(row.marketplace || "—")}</span>
       <span data-label="Date">${escapeHtml(row.posted_at || "—")}</span>
       <span data-label="Type">${escapeHtml(row.type || row.status || "Reported")}</span>
-      <strong data-label="Amount">${escapeHtml(`${row.currency || ""} ${formatMoney(moneyNumber(row.total))}`.trim())}</strong>
+      <strong data-label="Amount">${escapeHtml(state.filters.sourceId ? `${row.currency || ""} ${formatMoney(moneyNumber(row.total))}`.trim() : formatOverviewUsd({[row.currency || "USD"]: row.total}))}</strong>
     </div>`
   ).join("")}`;
 }
