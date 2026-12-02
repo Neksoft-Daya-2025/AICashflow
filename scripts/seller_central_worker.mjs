@@ -2,7 +2,7 @@ import {readFile,writeFile,rename} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {readStatementCards,parseStatementCards} from './seller_central_statement.mjs';
-import {selectAccount,selectedAccount,validateAccountScope} from './account_rotation.mjs';
+import {selectAccount,selectedAccount,validateAccountScope,regionalPaymentsPortal} from './account_rotation.mjs';
 
 const sourceId='5e20f821d2704cb788cb856ab6dd678d';
 const marketplaceId='A2EUQ1WTGCTBG2';
@@ -81,6 +81,7 @@ async function main() {
     activeTarget=target;
     try {
       armWatchdog();
+      await page.goto('https://sellercentral.amazon.com/account-switcher/default/merchantMarketplace',{waitUntil:'domcontentloaded'});
       // Leave authentication challenges untouched so the operator can complete them.
       const challenge=await page.evaluate(()=>Boolean(document.querySelector('input[type="password"],input[name="email"],input[name="otpCode"],input[name="code"],input#captchacharacters'))
         || /two-step verification|enter verification code|authentication required|verify you are human/i.test(document.body.innerText));
@@ -91,7 +92,9 @@ async function main() {
       }
       capturePhase='account_selection';
       await selectAccount(page,target);
-      await page.goto(portal,{waitUntil:'domcontentloaded'});
+      const capturePortal=regionalPaymentsPortal(page.url());
+      await page.goto(capturePortal,{waitUntil:'domcontentloaded'});
+      if(await page.locator('input[type="password"],input[name="email"],input[name="otpCode"],input[name="code"],input#captchacharacters').count())throw new Error('LOGIN_OR_VERIFICATION_REQUIRED');
       capturePhase='payment_tiles';
       const tour=page.locator('#modal .modal-close');
       await tour.waitFor({state:'visible',timeout:2000}).catch(()=>{});
@@ -118,7 +121,7 @@ async function main() {
       validateAccountScope(target,source,await selectedAccount(page));
       const captured={...amounts,source_id:target.source_id,seller_id:source.seller_id,seller_display_name:seller,
         marketplace_id:target.marketplace_id,currency:target.currency,observed_at:new Date().toISOString(),capture_method:'BROWSER_CAPTURE',
-        evidence_reference:portal,notes:'Persistent server worker; selected marketplace '+country+(target.currency==='BRL'&&amounts.standard_orders===null?'; Seller Central balances grouped by payment method; Standard orders not reported':'')};
+        evidence_reference:capturePortal,notes:'Persistent server worker; selected marketplace '+country+(target.currency==='BRL'&&amounts.standard_orders===null?'; Seller Central balances grouped by payment method; Standard orders not reported':'')};
       capturePhase='import';
       await request('/admin/seller-central/statement-snapshots',captured);
       const latest=await request(`/phase0/seller-central/statement-snapshots/latest?source_id=${target.source_id}&marketplace_id=${target.marketplace_id}&currency=${target.currency}`);
@@ -127,7 +130,7 @@ async function main() {
       await status('HEALTHY');
       clearTimeout(watchdog);
     } catch (error) {
-      const safe=/^(ACCOUNT_SELECTION_REQUIRED|IMPORT_VERIFICATION_FAILED|IMPORT_HTTP_\d+)$/.test(error.message)?error.message:'CAPTURE_FAILED';
+      const safe=/^(LOGIN_OR_VERIFICATION_REQUIRED|ACCOUNT_SELECTION_REQUIRED|IMPORT_VERIFICATION_FAILED|IMPORT_HTTP_\d+)$/.test(error.message)?error.message:'CAPTURE_FAILED';
       console.error(JSON.stringify({source_id:target.source_id,marketplace_id:target.marketplace_id,phase:capturePhase,error:error.name,...(error.scope?{scope:error.scope}:{})}));
       await page.screenshot({path:`${state}/failure.png`,timeout:10000}).catch(()=>{});
       await status(safe);

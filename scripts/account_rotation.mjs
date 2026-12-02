@@ -20,6 +20,15 @@ export async function selectedAccount(page) {
   return response.json();
 }
 
+export function regionalPaymentsPortal(url) {
+  const parsed=new URL(url);
+  if(parsed.protocol!=='https:' || parsed.port || parsed.username || parsed.password
+      || !/^sellercentral(?:-europe|-japan)?\.amazon\.(com|com\.au|in|co\.jp|co\.uk|de|fr|it|es|nl|se|pl|ae|sa)$/.test(parsed.hostname)) {
+    throw new Error('ACCOUNT_SELECTION_REQUIRED');
+  }
+  return new URL('/payments/dashboard/index.html',parsed.origin).href;
+}
+
 export async function selectAccount(page,target) {
   const current=await selectedAccount(page);
   if(!page.url().includes('/account-switcher/') && current.globalAccount?.id===target.global_account_id && current.regionalAccount?.label===target.country)return current;
@@ -37,6 +46,7 @@ export async function selectAccount(page,target) {
   const group=item.locator('..');
   await group.getByRole('button',{name:target.country,exact:true}).or(group.getByRole('button',{name:target.country+' (current)',exact:true})).click();
   await page.getByRole('button',{name:'Select account',exact:true}).click();
-  await page.waitForFunction(({seller,country})=>document.querySelector('.dropdown-account-switcher-header-label-global')?.textContent.trim()===seller && document.querySelector('.dropdown-account-switcher-header-label-regional')?.textContent.trim()===country,{seller:target.seller_label,country:target.country},{timeout:30000});
+  await page.waitForFunction(({seller,country})=>Boolean(document.querySelector('input[type="password"],input[name="email"],input[name="otpCode"],input[name="code"],input#captchacharacters')) || (document.querySelector('.dropdown-account-switcher-header-label-global')?.textContent.trim()===seller && document.querySelector('.dropdown-account-switcher-header-label-regional')?.textContent.trim()===country),{seller:target.seller_label,country:target.country},{timeout:30000});
+  if(await page.locator('input[type="password"],input[name="email"],input[name="otpCode"],input[name="code"],input#captchacharacters').count())throw new Error('LOGIN_OR_VERIFICATION_REQUIRED');
   return selectedAccount(page);
 }
