@@ -103,4 +103,15 @@ console.log('PASS: a failed financial-position API does not discard verified cap
  assert.equal(loaded.seller_central_statement_snapshots.length,2);
  assert.equal(context.aggregateAccountBalances(euSources,context.state.amazonFinancialPositions).totals.standard_orders.EUR,'10.10');
  console.log('PASS: loader fetches captured balances independently after API errors');
+ const requested=[];
+ context.state.amazonSources=[{id:'connected',enabled:true,status:'Connected'},{id:'failed',enabled:true,status:'Sync failed'},{id:'disabled',enabled:false,status:'Connected'}];
+ context.loadAmazonFinancialPosition=async id=>requested.push(id);
+ context.renderSafely=()=>{};
+ context.renderSourceOverview=()=>{};
+ context.renderTreasuryOverview=()=>{};
+ vm.runInContext(code.slice(code.indexOf('async function loadAmazonFinancialPositions('),code.indexOf('window.addEventListener("hashchange"')),context);
+ await context.loadAmazonFinancialPositions();
+ assert.deepEqual(requested,['connected','failed']);
+ console.log('PASS: enabled accounts retain captured balance loading despite failed API sync');
+
 })().catch(error=>{console.error(error);process.exitCode=1});

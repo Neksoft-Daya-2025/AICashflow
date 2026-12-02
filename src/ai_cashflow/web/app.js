@@ -414,7 +414,7 @@ async function loadAmazonFinancialPosition(sourceId = state.filters.sourceId) {
 
 async function loadAmazonFinancialPositions(options = {}) {
   const selected = state.filters.sourceId;
-  const sources = (state.amazonSources || []).filter((source) => source.enabled && source.status === "Connected");
+  const sources = (state.amazonSources || []).filter((source) => source.enabled);
   if (!options.skipSelected && sources.some((source) => source.id === selected)) {
     await loadAmazonFinancialPosition(selected);
     render();
