@@ -87,5 +87,20 @@ console.log('PASS: shared EU balances counted once, inactive markets excluded, m
 
 euPositions.eu.status='unavailable';
 assert.equal(context.aggregateAccountBalances(euSources,euPositions).totals.standard_orders.EUR,'10.10');
-assert.match(code,/catch \(error\) \{[\s\S]*?status: "unavailable"[\s\S]*?seller_central_statement_snapshots =/);
+
 console.log('PASS: a failed financial-position API does not discard verified captured balances');
+
+(async()=>{
+ context.state={filters:{sourceId:'',currency:''},amazonSources:euSources,amazonFinancialSnapshotIds:{},amazonFinancialPositions:{}};
+ context._financialPositionRequests=new Map();
+ context.fetchJson=async url=>{
+  if(url.startsWith('/phase0/amazon/financial-position'))throw new Error('Temporary gateway failure');
+  return {snapshot:euPositions.eu.seller_central_statement_snapshots[0]};
+ };
+ vm.runInContext(code.slice(code.indexOf('async function loadAmazonFinancialPosition('),code.indexOf('async function loadAmazonFinancialPositions(')),context);
+ const loaded=await context.loadAmazonFinancialPosition('eu');
+ assert.equal(loaded.status,'unavailable');
+ assert.equal(loaded.seller_central_statement_snapshots.length,2);
+ assert.equal(context.aggregateAccountBalances(euSources,context.state.amazonFinancialPositions).totals.standard_orders.EUR,'10.10');
+ console.log('PASS: loader fetches captured balances independently after API errors');
+})().catch(error=>{console.error(error);process.exitCode=1});

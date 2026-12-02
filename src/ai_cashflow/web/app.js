@@ -395,15 +395,15 @@ async function loadAmazonFinancialPosition(sourceId = state.filters.sourceId) {
       message: error.message,
     };
   }
-    const source = (state.amazonSources || []).find((row) => row.id === sourceId);
-    const marketplaces = (source?.marketplaces || []).filter((row) => !currency || row.currency === currency);
-    position.seller_central_statement_snapshots = (await Promise.all(marketplaces.map(async (marketplace) => {
-      const result = await fetchJson(`/phase0/seller-central/statement-snapshots/latest?source_id=${encodeURIComponent(sourceId)}&marketplace_id=${encodeURIComponent(marketplace.id)}&currency=${encodeURIComponent(marketplace.currency)}`).catch(() => ({snapshot: null}));
-      return result.snapshot;
-    }))).filter(Boolean);
-    if (currency && marketplaces.length === 1) {
-      position.seller_central_statement_snapshot = position.seller_central_statement_snapshots[0] || null;
-    }
+  const source = (state.amazonSources || []).find((row) => row.id === sourceId);
+  const marketplaces = (source?.marketplaces || []).filter((row) => row.is_participating !== false && (!currency || row.currency === currency));
+  position.seller_central_statement_snapshots = (await Promise.all(marketplaces.map(async (marketplace) => {
+    const result = await fetchJson(`/phase0/seller-central/statement-snapshots/latest?source_id=${encodeURIComponent(sourceId)}&marketplace_id=${encodeURIComponent(marketplace.id)}&currency=${encodeURIComponent(marketplace.currency)}`).catch(() => ({snapshot: null}));
+    return result.snapshot;
+  }))).filter(Boolean);
+  if (currency && marketplaces.length === 1) {
+    position.seller_central_statement_snapshot = position.seller_central_statement_snapshots[0] || null;
+  }
   const isLatestRequest = _financialPositionRequests.get(sourceId) === requestId;
   const isCurrentSelection = sourceId === state.filters.sourceId && currency === state.filters.currency;
   if (position?.snapshot_id) state.amazonFinancialSnapshotIds[sourceId] = position.snapshot_id;
