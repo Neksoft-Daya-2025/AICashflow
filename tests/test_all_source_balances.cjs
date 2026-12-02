@@ -84,3 +84,8 @@ assert.equal(eu.expected,1);assert.equal(eu.coverage.all_accounts,1);
 assert.equal(eu.totals.standard_orders.EUR,'10.10');
 assert.equal(context.aggregateAccountBalances(euSources,{}).missing[0],'EU Account (EUR)');
 console.log('PASS: shared EU balances counted once, inactive markets excluded, missing account names exposed');
+
+euPositions.eu.status='unavailable';
+assert.equal(context.aggregateAccountBalances(euSources,euPositions).totals.standard_orders.EUR,'10.10');
+assert.match(code,/catch \(error\) \{[\s\S]*?status: "unavailable"[\s\S]*?seller_central_statement_snapshots =/);
+console.log('PASS: a failed financial-position API does not discard verified captured balances');

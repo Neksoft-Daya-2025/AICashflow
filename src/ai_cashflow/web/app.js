@@ -388,6 +388,13 @@ async function loadAmazonFinancialPosition(sourceId = state.filters.sourceId) {
     position = await fetchJson(
       `/phase0/amazon/financial-position?source_id=${encodeURIComponent(sourceId)}${currency ? `&currency=${encodeURIComponent(currency)}` : ""}${snapshotId ? `&snapshot_id=${encodeURIComponent(snapshotId)}` : ""}`
     );
+  } catch (error) {
+    position = {
+      status: "unavailable",
+      source_id: sourceId,
+      message: error.message,
+    };
+  }
     const source = (state.amazonSources || []).find((row) => row.id === sourceId);
     const marketplaces = (source?.marketplaces || []).filter((row) => !currency || row.currency === currency);
     position.seller_central_statement_snapshots = (await Promise.all(marketplaces.map(async (marketplace) => {
@@ -397,13 +404,6 @@ async function loadAmazonFinancialPosition(sourceId = state.filters.sourceId) {
     if (currency && marketplaces.length === 1) {
       position.seller_central_statement_snapshot = position.seller_central_statement_snapshots[0] || null;
     }
-  } catch (error) {
-    position = {
-      status: "unavailable",
-      source_id: sourceId,
-      message: error.message,
-    };
-  }
   const isLatestRequest = _financialPositionRequests.get(sourceId) === requestId;
   const isCurrentSelection = sourceId === state.filters.sourceId && currency === state.filters.currency;
   if (position?.snapshot_id) state.amazonFinancialSnapshotIds[sourceId] = position.snapshot_id;
@@ -1196,7 +1196,7 @@ function aggregateAccountBalances(sources, positions, currency = "") {
     // A seller's shared currency balance must not be counted once per EU marketplace.
     const scopes = [...new Set((source.marketplaces || []).filter((row) => row.is_participating !== false && (!currency || row.currency === currency)).map(row => row.currency))];
     expected += scopes.length;
-    const snapshots = position?.source_id === source.id && position.status === "ready"
+    const snapshots = position?.source_id === source.id
       ? position.seller_central_statement_snapshots || [position.seller_central_statement_snapshot].filter(Boolean) : [];
     for (const scopeCurrency of scopes) {
       const statement = snapshots.filter((row) => {
